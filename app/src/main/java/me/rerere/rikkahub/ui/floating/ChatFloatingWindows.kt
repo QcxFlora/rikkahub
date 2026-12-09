@@ -60,6 +60,7 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.InboxState
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import kotlin.uuid.Uuid
+import android.provider.Settings
 
 private const val TAG = "ChatFloatingWindows"
 private const val BUBBLE_TAG = "chat_floating_bubble"
@@ -149,20 +150,33 @@ class ChatFloatingWindows(
 
     private fun render(expanded: Boolean?) {
         // 后台弹不出权限申请页，没有权限就不显示
-        if (expanded == null || !FxPermission.isGranted(context)) {
+        // 用系统 API 判断权限：库内实现在 Android 14+ 上可能误报为已授权，
+        // 误报时 addView 会抛 BadTokenException，表现就是点开小窗闪退
+        if (expanded == null || !Settings.canDrawOverlays(context)) {
             bubble?.cancel()
             panel?.cancel()
             bubble = null
             panel = null
             return
         }
-        val bubble = bubble ?: installBubble().also { bubble = it }
-        if (expanded) {
-            bubble.hide()
-            (panel ?: installPanel().also { panel = it }).show()
-        } else {
-            panel?.hide()
-            bubble.show()
+        // 窗口创建失败（ROM 限制、令牌失效等）只记录，不让整个进程崩掉
+        val bubble = try {
+            bubble ?: installBubble().also { bubble = it }
+        } catch (e: Exception) {
+            Log.e("ChatFloatingWindows", "创建悬浮窗失败", e)
+            return
+        }
+        // 显隐和面板创建同样可能失败（ROM 限制、令牌失效），一并兜住
+        try {
+            if (expanded) {
+                bubble.hide()
+                (panel ?: installPanel().also { panel = it }).show()
+            } else {
+                panel?.hide()
+                bubble.show()
+            }
+        } catch (e: Exception) {
+            Log.e("ChatFloatingWindows", "悬浮窗显示失败", e)
         }
     }
 
